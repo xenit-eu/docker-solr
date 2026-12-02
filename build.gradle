@@ -20,8 +20,6 @@ subprojects {
             }
         }
 
-        // Private repositories are only added when credentials are available, so the build can still be
-        // evaluated without them (e.g. by GitHub-managed workflows that don't get the repository secrets).
         if (project.hasProperty('org.alfresco.maven.nexus.username')) {
             maven {
                 url = 'https://artifacts.alfresco.com/nexus/content/groups/private'
