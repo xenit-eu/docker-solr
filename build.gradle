@@ -20,19 +20,25 @@ subprojects {
             }
         }
 
-        maven {
-            url = 'https://artifacts.alfresco.com/nexus/content/groups/private'
-            credentials {
-                username = project.property('org.alfresco.maven.nexus.username')
-                password = project.property('org.alfresco.maven.nexus.password')
+        // Private repositories are only added when credentials are available, so the build can still be
+        // evaluated without them (e.g. by GitHub-managed workflows that don't get the repository secrets).
+        if (project.hasProperty('org.alfresco.maven.nexus.username')) {
+            maven {
+                url = 'https://artifacts.alfresco.com/nexus/content/groups/private'
+                credentials {
+                    username = project.property('org.alfresco.maven.nexus.username')
+                    password = project.property('org.alfresco.maven.nexus.password')
+                }
             }
         }
 
-        maven {
-            url = "https://dl.cloudsmith.io/basic/xenit/private/maven/"
-            credentials {
-                username = property("eu.xenit.cloudsmith.username")
-                password = property("eu.xenit.cloudsmith.password")
+        if (project.hasProperty('eu.xenit.cloudsmith.username')) {
+            maven {
+                url = "https://dl.cloudsmith.io/basic/xenit/private/maven/"
+                credentials {
+                    username = project.property("eu.xenit.cloudsmith.username")
+                    password = project.property("eu.xenit.cloudsmith.password")
+                }
             }
         }
     }
