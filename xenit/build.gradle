@@ -90,6 +90,14 @@ subprojects {
         smartCopy("${project.projectDir}/../local/93-restore-from-backup.sh", "/docker-entrypoint.d/")
         smartCopy("${project.projectDir}/../local/solr.xml", "/opt/alfresco-search-services/solrhome/solr.xml")
         smartCopy configurations.backupJar, "/opt/alfresco-search-services/solrhome/lib/"
+        // Solr 6.6 pins the commit to back up only after building the backup repository, so with the
+        // default of keeping one commit, a tracker commit in between deletes the files mid-snapshot.
+        // Keeping the previous commit around closes that window. Alfresco ships the policy commented
+        // out, hence the edit; the grep fails the build if the anchor ever moves.
+        runCommand('for f in /opt/alfresco-search-services/solrhome/templates/*/conf/solrconfig.xml; do ' +
+                'sed -i \'s#</indexConfig>#<deletionPolicy class="solr.SolrDeletionPolicy"><str name="maxCommitsToKeep">2</str></deletionPolicy></indexConfig>#\' "$f" && ' +
+                'grep -q \'<str name="maxCommitsToKeep">2</str></deletionPolicy>\' "$f" || exit 1; ' +
+                'done')
 
         if (project.solrSourceSetOverride != null) {
             doFirst {
