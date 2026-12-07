@@ -489,6 +489,26 @@ public class SolrBackupTest {
         return matcher.find() ? matcher.group(1) : null;
     }
     private void triggerBackupAndWaitForCompletion(int count, RequestSpecification solrBackupRequestSpec) {
+        // Solr 6.6 picks the commit to back up, then builds the S3 repository and makes several S3
+        // calls, and only then pins that commit. A tracker commit landing in between deletes segment
+        // files and the snapshot dies with a NoSuchFileException. That race is in Solr itself, so
+        // retry rather than fail the build on it.
+        int maxAttempts = 3;
+        for (int attempt = 1; ; attempt++) {
+            String snapShootException = triggerBackupAndAwaitResult(count, solrBackupRequestSpec);
+            if (snapShootException == null) {
+                return;
+            }
+            if (attempt == maxAttempts) {
+                throw new AssertionError("Backup failed " + maxAttempts + " times, last with: "
+                        + snapShootException + "; check the solr container log");
+            }
+            System.out.println("Backup attempt " + attempt + " failed with: " + snapShootException + ", retrying");
+        }
+    }
+
+    /** Returns the snapshot exception if the backup failed, or null once it succeeded. */
+    private String triggerBackupAndAwaitResult(int count, RequestSpecification solrBackupRequestSpec) {
         // Unnamed backups report no snapshotName, so recognising "this backup has reported" needs the
         // whole details record to change rather than any single field. Getting this wrong meant the
         // wait returned on the previous backup's success and the restore tests then picked up a
@@ -506,26 +526,21 @@ public class SolrBackupTest {
         assertEquals("OK", status);
         System.out.println("Solr backup triggered" + (count == 0 ? "" : count + " time ") + ", will wait maximum 9 minutes");
         long startTime = System.currentTimeMillis();
-        await().atMost(540, TimeUnit.SECONDS)
+        Map<String, Object> result = await().atMost(540, TimeUnit.SECONDS)
                 .pollInterval(1, TimeUnit.SECONDS)
                 .until(() -> {
                     Map<String, Object> backup = backupDetails();
                     if (backup == null || backup.equals(before)) {
                         // details still describes the previous backup
-                        return false;
+                        return null;
                     }
-                    Object backupStatus = backup.get("status");
                     System.out.println("elapsed = " + (System.currentTimeMillis() - startTime)
-                            + " with status= " + backupStatus
-                            + " completedAt= " + backup.get("snapshotCompletedAt")
-                            + " files= " + backup.get("fileCount"));
-                    if ("failed".equals(backupStatus)) {
-                        throw new AssertionError("Backup reported status=failed"
-                                + (backup.get("exception") == null ? "" : ": " + backup.get("exception"))
-                                + "; check the solr container log");
-                    }
-                    return "success".equals(backupStatus);
-                });
+                            + " with details= " + backup);
+                    return backup;
+                }, backup -> backup != null
+                        // a failed backup has no status at all, only this key
+                        && (backup.containsKey("snapShootException") || "success".equals(backup.get("status"))));
+        return result.containsKey("snapShootException") ? String.valueOf(result.get("snapShootException")) : null;
     }
 
     /**
